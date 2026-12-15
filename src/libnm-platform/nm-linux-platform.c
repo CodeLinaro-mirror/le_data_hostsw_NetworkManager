@@ -570,7 +570,7 @@ typedef struct {
         NetlinkProtocolPrivData proto_data_x[_NMP_NETLINK_NUM];
     };
 
-    guint32 pruning[_REFRESH_ALL_TYPE_NUM];
+    bool pruning[_REFRESH_ALL_TYPE_NUM];
 
     GHashTable *sysctl_get_prev_values;
     CList       sysctl_list;
@@ -7772,14 +7772,12 @@ cache_prune_all(NMPlatform *platform)
          refresh_all_type++) {
         NMPLookup lookup;
 
-        if (priv->pruning[refresh_all_type] == 0)
+        if (!priv->pruning[refresh_all_type])
             continue;
 
         nm_assert(refresh_all_type != REFRESH_ALL_TYPE_GENL_FAMILIES);
 
-        priv->pruning[refresh_all_type] -= 1;
-        if (priv->pruning[refresh_all_type] > 0)
-            continue;
+        priv->pruning[refresh_all_type] = FALSE;
         refresh_all_type_init_lookup(refresh_all_type, &lookup);
         cache_prune_one_type(platform, &lookup);
     }
@@ -8191,7 +8189,7 @@ do_request_link_no_delayed_actions(NMPlatform *platform, int ifindex, const char
 
         entry = nmp_cache_lookup_entry_link(nm_platform_get_cache(platform), ifindex);
         if (entry) {
-            priv->pruning[REFRESH_ALL_TYPE_RTNL_LINKS] += 1;
+            priv->pruning[REFRESH_ALL_TYPE_RTNL_LINKS] = TRUE;
             nm_dedup_multi_entry_set_dirty(entry, TRUE);
         }
     }
@@ -8336,8 +8334,8 @@ do_request_all_no_delayed_actions(NMPlatform *platform, DelayedActionType action
          * cache lookup for every entry.
          *
          * Avoid that, by special casing routing-rules here. */
-        priv->pruning[REFRESH_ALL_TYPE_RTNL_ROUTING_RULES_IP4] += 1;
-        priv->pruning[REFRESH_ALL_TYPE_RTNL_ROUTING_RULES_IP6] += 1;
+        priv->pruning[REFRESH_ALL_TYPE_RTNL_ROUTING_RULES_IP4] = TRUE;
+        priv->pruning[REFRESH_ALL_TYPE_RTNL_ROUTING_RULES_IP6] = TRUE;
         nmp_lookup_init_obj_type(&lookup, NMP_OBJECT_TYPE_ROUTING_RULE);
         nmp_cache_dirty_set_all_main(nm_platform_get_cache(platform), &lookup);
         action_type_prune &= ~DELAYED_ACTION_TYPE_REFRESH_ALL_RTNL_ROUTING_RULES_ALL;
@@ -8352,7 +8350,7 @@ do_request_all_no_delayed_actions(NMPlatform *platform, DelayedActionType action
             continue;
         }
 
-        priv->pruning[refresh_all_type] += 1;
+        priv->pruning[refresh_all_type] = TRUE;
         refresh_all_type_init_lookup(refresh_all_type, &lookup);
         nmp_cache_dirty_set_all_main(nm_platform_get_cache(platform), &lookup);
     }
