@@ -624,6 +624,49 @@ test_ip4_zero_gateway(void)
 }
 
 static void
+test_ip4_route_prune_refresh_twice(void)
+{
+    const int       ifindex = NMTSTP_ENV1_IFINDEX;
+    const in_addr_t addr    = nmtst_inet4_from_string("192.0.2.1");
+    const in_addr_t network = nmtst_inet4_from_string("198.51.100.0");
+    const guint32   metric  = 22987;
+    int             ifindex_tmp;
+
+    nmtstp_ip4_address_add(NM_PLATFORM_GET,
+                           FALSE,
+                           ifindex,
+                           addr,
+                           24,
+                           addr,
+                           NM_PLATFORM_LIFETIME_PERMANENT,
+                           NM_PLATFORM_LIFETIME_PERMANENT,
+                           0,
+                           NULL);
+    nmtstp_ip4_route_add(NM_PLATFORM_GET,
+                         ifindex,
+                         NM_IP_CONFIG_SOURCE_USER,
+                         network,
+                         24,
+                         nmtst_inet4_from_string("192.0.2.254"),
+                         0,
+                         metric,
+                         0);
+    g_assert(nmtstp_ip4_route_get(NM_PLATFORM_GET, ifindex, network, 24, metric, 0));
+
+    ifindex_tmp = nmtstp_link_dummy_add(NM_PLATFORM_GET, FALSE, "nm-test-tmp")->ifindex;
+
+    /* Removing the last IPv4 address deletes the route without RTM_DELROUTE,
+     * as long as the route has no prefsrc. The link delete reads the pending
+     * RTM_DELADDR and refreshes the IPv4 routes. That refresh reads the
+     * RTM_DELLINK, which requests another refresh in the same batch. The route
+     * must be pruned when that batch ends, so check before another batch runs. */
+    nmtstp_run_command_check("ip address del 192.0.2.1/24 dev %s", DEVICE_NAME);
+    g_assert(nm_platform_link_delete(NM_PLATFORM_GET, ifindex_tmp));
+
+    g_assert(!nmtstp_ip4_route_get(NM_PLATFORM_GET, ifindex, network, 24, metric, 0));
+}
+
+static void
 test_via(void)
 {
     int                ifindex = nm_platform_link_get_ifindex(NM_PLATFORM_GET, DEVICE_NAME);
@@ -3164,6 +3207,7 @@ _nmtstp_setup_tests(void)
         add_test_func("/route/ip4_route_get", test_ip4_route_get);
         add_test_func("/route/ip6_route_get", test_ip6_route_get);
         add_test_func("/route/ip4_zero_gateway", test_ip4_zero_gateway);
+        add_test_func("/route/ip4_prune_refresh_twice", test_ip4_route_prune_refresh_twice);
         add_test_func("/route/via", test_via);
     }
 
